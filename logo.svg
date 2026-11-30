@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0ea5e9"/><stop offset=".55" stop-color="#6366f1"/><stop offset="1" stop-color="#a855f7"/>
+    </linearGradient>
+    <linearGradient id="cap" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7dd3fc"/><stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="cap2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5eead4"/><stop offset="1" stop-color="#2dd4bf"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="496" height="496" rx="120" fill="url(#bg)"/>
+  <rect x="8" y="8" width="496" height="496" rx="120" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="6"/>
+  <!-- mortar -->
+  <path d="M116 300 h280 c0 66 -56 108 -140 108 c-84 0 -140 -42 -140 -108 z" fill="#ffffff" fill-opacity=".92"/>
+  <path d="M116 300 h280 v14 h-280 z" fill="#0b1026" fill-opacity=".18"/>
+  <!-- pestle -->
+  <rect x="300" y="118" width="34" height="150" rx="17" fill="#e0f2fe" transform="rotate(28 317 193)"/>
+  <!-- capsule -->
+  <g transform="rotate(-24 256 210)">
+    <rect x="166" y="178" width="180" height="64" rx="32" fill="url(#cap)"/>
+    <rect x="256" y="178" width="90" height="64" rx="0" fill="url(#cap2)"/>
+    <rect x="166" y="178" width="180" height="64" rx="32" fill="none" stroke="#ffffff" stroke-opacity=".7" stroke-width="4"/>
+  </g>
+  <circle cx="256" cy="210" r="10" fill="#ffffff"/>
+  <!-- monogram -->
+  <text x="256" y="468" text-anchor="middle" font-family="Arial, sans-serif" font-size="52" font-weight="bold" fill="#ffffff" letter-spacing="4">POS</text>
+</svg>

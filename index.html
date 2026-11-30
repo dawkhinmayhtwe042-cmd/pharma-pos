@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PharmaPOS — ဆေးဆိုင် POS</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<meta name="theme-color" content="#e8f1fd">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="bg-orbs"><div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div></div>
+
+<!-- ============ AUTH ============ -->
+<div id="authView" class="hidden">
+  <div class="auth-card glass">
+    <div class="auth-logo"><img src="logo.svg" alt="PharmaPOS logo" width="84" height="84"></div>
+    <h1 class="auth-title">PharmaPOS</h1>
+    <p class="auth-sub" data-i18n="authSub">ဆေးဆိုင် ရောင်းချမှု စီမံခန့်ခွဲရေးစနစ်</p>
+    <div id="authBox"></div>
+    <p class="auth-note" data-i18n="authNote">သင့်ဒေတာအားလုံး ဒီစက်ထဲမှာပဲ သိမ်းထားပါတယ်။ အင်တာနက် မလိုပါ။</p>
+  </div>
+</div>
+
+<!-- ============ APP ============ -->
+<div id="appView" class="hidden">
+  <header class="app-header glass">
+    <div class="brand">
+      <img src="logo.svg" alt="logo" class="brand-logo" width="40" height="40">
+      <div>
+        <div class="brand-name" id="shopNameHdr">PharmaPOS</div>
+        <div class="brand-sub" id="userChip"></div>
+      </div>
+    </div>
+    <div class="hdr-actions">
+      <span id="syncChip" class="pill blue" title="Cloud sync">☁️ —</span>
+      <button class="icon-btn" id="langBtn" title="Language">EN</button>
+      <button class="icon-btn" id="logoutBtn" title="Logout">⎋</button>
+    </div>
+  </header>
+
+  <main id="view"></main>
+
+  <nav class="tabbar glass" id="tabbar"></nav>
+</div>
+
+<!-- modal + toast -->
+<div id="modalRoot"></div>
+<div id="toastRoot"></div>
+<input type="file" id="importFile" accept=".json,application/json" class="hidden">
+
+<!-- Firebase compat SDK, bundled locally (v1.3 cloud sync). Works from file:// and https. -->
+<script src="vendor/firebase-app-compat.js"></script>
+<script src="vendor/firebase-auth-compat.js"></script>
+<script src="vendor/firebase-firestore-compat.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
