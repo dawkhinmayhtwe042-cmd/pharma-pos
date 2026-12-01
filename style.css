@@ -196,3 +196,13 @@ body.dark .hero-value{
   .stat-grid{grid-template-columns:repeat(4,1fr)}
   #view{padding-bottom:120px}
 }
+
+/* connection diagnostics (v1.3.1) */
+.diag-list{margin-top:8px}
+.diag-row{display:flex;gap:8px;align-items:baseline;padding:7px 10px;border-radius:10px;margin-top:4px;font-size:13px;background:var(--glass);border:1px solid var(--stroke)}
+.diag-mark{font-weight:700;flex:0 0 auto}
+.diag-ok .diag-mark{color:var(--green)}
+.diag-fail .diag-mark{color:var(--red)}
+.diag-skip .diag-mark,.diag-run .diag-mark{color:var(--muted)}
+.diag-name{font-weight:600;flex:0 0 auto}
+.diag-detail{color:var(--muted);word-break:break-word}
