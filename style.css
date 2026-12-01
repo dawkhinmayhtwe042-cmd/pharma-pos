@@ -131,6 +131,8 @@ label{display:block;font-size:12.5px;color:var(--muted);margin:0 0 5px 2px}
 .btn.danger{background:linear-gradient(135deg,#fca5a5,#ef4444);color:#3d0606;box-shadow:0 10px 22px rgba(239,68,68,.3)}
 .btn.block{width:100%}
 .btn.sm{padding:8px 12px;font-size:13px;border-radius:11px}
+/* Bigger tap target for the Sale "+" button (v1.6) */
+.btn.add-btn{min-width:52px;height:48px;padding:8px 12px;font-size:22px;line-height:1;border-radius:13px}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .qty-btn{width:42px;height:42px;border-radius:12px;border:1px solid var(--stroke);
   background:var(--glass2);color:var(--txt);font-size:20px;font-weight:800;cursor:pointer;flex:none}
@@ -172,7 +174,12 @@ body.dark .hero-value{
   background:var(--chip-bg);border:1px solid var(--stroke);font-size:12.5px;cursor:pointer}
 .chip.on{background:linear-gradient(135deg,var(--acc),#818cf8);color:#fff;border-color:transparent;font-weight:700}
 .empty{padding:26px 12px;text-align:center;color:var(--muted);font-size:14px}
-.searchbar{margin-bottom:12px}
+/* Sticky search bar (v1.6): stays visible while the item list scrolls.
+   top:70px sits just below the sticky header (10px margin + ~60px tall).
+   Solid background + blur so list rows don't show through. */
+.searchbar{position:sticky;top:70px;z-index:10;margin-bottom:12px;
+  background:var(--input-bg);padding:8px;border-radius:14px;
+  box-shadow:0 4px 14px rgba(30,58,138,.10)}
 .divider{height:1px;background:var(--stroke);margin:14px 0}
 
 /* ---------- modal / toast ---------- */
