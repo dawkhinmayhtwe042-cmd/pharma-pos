@@ -17,7 +17,7 @@ const I18N = {
     sale:'ရောင်း', purchase:'ဝယ်', customer:'ဖောက်သည်', expense:'ကုန်ကျစရိတ်', report:'အစီရင်ခံစာ', setting:'ဆက်တင်',
     owner:'ပိုင်ရှင်', staff:'ဝန်ထမ်း',
     searchItem:'ဆေးအမည် ရှာပါ…', searchCust:'ဖောက်သည် အမည် / ဖုန်း ရှာပါ…',
-    cart:'ဝယ်ယူမည့်စာရင်း', emptyCart:'ပစ္စည်း မရွေးရသေးပါ', stock:'လက်ကျန်', price:'ဈေး',
+    cart:'ဝယ်ယူမည့်စာရင်း', inCart:'ခြင်းထဲ', emptyCart:'ပစ္စည်း မရွေးရသေးပါ', stock:'လက်ကျန်', price:'ဈေး',
     subtotal:'စုစုပေါင်း', serviceFee:'ဝန်ဆောင်ခ', discount:'လျှော့ဈေး', total:'စုစုပေါင်း ကျသင့်ငွေ',
     cash:'ငွေသား', credit:'အကြွေး', partial:'တစ်စိတ်တစ်ပိုင်း',
     pickCustomer:'ဖောက်သည် ရွေးပါ', amountGiven:'ဖောက်သည်ပေးသောငွေ', changeDue:'ပြန်အမ်းငွေ',
@@ -85,7 +85,7 @@ const I18N = {
     sale:'Sale', purchase:'Purchase', customer:'Customer', expense:'Expense', report:'Report', setting:'Settings',
     owner:'Owner', staff:'Staff',
     searchItem:'Search item name…', searchCust:'Search customer name / phone…',
-    cart:'Cart', emptyCart:'No items selected yet', stock:'Stock', price:'Price',
+    cart:'Cart', inCart:'in cart', emptyCart:'No items selected yet', stock:'Stock', price:'Price',
     subtotal:'Subtotal', serviceFee:'Service fee', discount:'Discount', total:'Total due',
     cash:'Cash', credit:'Credit', partial:'Partial',
     pickCustomer:'Pick a customer', amountGiven:'Amount given by customer', changeDue:'Change due',
@@ -966,6 +966,9 @@ const ui = {
 };
 function freshPurDraft() { return { date: '', name: '', unit: '', min: '', qty: '1', buy: '', sell: '', supp: '', exp: '' }; }
 function renderApp() {
+  // Keep the user's scroll position: rebuilding the view used to throw
+  // the user back to the top on every "+" tap / search keystroke (v1.6).
+  const scrollY = window.scrollY;
   applyTheme();
   const u = currentUser();
   if (!u) { renderAuth(); return; }
@@ -987,6 +990,7 @@ function renderApp() {
   bindView();
   $$('[data-i18n]').forEach(el => { const k = el.dataset.i18n; if (I18N[LANG][k]) el.textContent = I18N[LANG][k]; });
   syncSetStatus(Sync.status);
+  window.scrollTo(0, scrollY);
 }
 function setLang(l) { LANG = l; DB.settings.lang = l; save(); renderApp(); }
 function applyTheme() { document.body.classList.toggle('dark', (DB.settings.theme || 'light') === 'dark'); }
@@ -1015,11 +1019,12 @@ function saleHTML() {
     <h3>🛒 ${t('sale')}</h3>
     <div class="searchbar"><input id="saleSearch" placeholder="${t('searchItem')}" value="${esc(ui.saleSearch)}" autocomplete="off"></div>
     ${found.length === 0 ? `<div class="empty">${t('noItems')}</div>` : found.map(i => `
-      <div class="list-item glass">
+      <div class="list-item glass" data-add-row="${i.id}">
         <div class="grow"><div class="t">${esc(i.name)}</div>
           <div class="s">${esc(i.unit)} · ${fmt(i.sellPrice)} · ${t('stock')}: ${i.stock}</div></div>
+        ${ui.saleCart[i.id] ? `<span class="pill blue">✓ ${ui.saleCart[i.id]} ${t('inCart')}</span>` : ''}
         <span class="pill ${i.stock <= i.minStock ? 'red' : 'green'}">${i.stock <= i.minStock ? t('lowStock') : i.stock}</span>
-        <button class="btn sm primary" data-add="${i.id}">+</button>
+        <button class="btn sm primary add-btn" data-add="${i.id}">+</button>
       </div>`).join('')}
   </div>
 
@@ -1179,6 +1184,7 @@ function purchaseHTML() {
           <div class="s">${esc(i.unit)} · ${t('buyPrice')} ${fmt(i.buyPrice)} · ${t('sellPrice')} ${fmt(i.sellPrice)} · ${t('minStock')}: ${i.minStock}${i.lastSupplier ? ' · ' + esc(i.lastSupplier) : ''}${expiryText(i.id)}</div></div>
         <span class="pill ${i.stock <= i.minStock ? 'red' : 'green'}">${t('stock')}: ${i.stock}</span>
         <button class="btn sm ghost" data-edit-item="${i.id}">${t('edit')}</button>
+        <button class="btn sm danger" data-del-item="${i.id}">${t('del')}</button>
       </div>`).join('')}
   </div>
 
@@ -1218,6 +1224,19 @@ function savePurchase() {
   syncEnqueueStockOp(item.id, qty);
   DB.purchases.push({ id: uid(), date, itemId: item.id, itemName: item.name, qty, buyPrice: buy, supplier: supp, expiry: ($('#purExp').value || ''), total: qty * buy });
   save(); ui.purItem = item.id; ui.purDraft = freshPurDraft(); renderApp(); toast(t('purchased') + ' · ' + fmt(qty * buy), 'ok');
+}
+/* Delete an item straight from the Purchase stock list (v1.6).
+   Purchase-history records keep their (denormalized) names — only the
+   item itself is removed. Same sync-op cleanup as the Edit dialog. */
+function deleteItem(id) {
+  const it = DB.items.find(x => x.id === id); if (!it) return;
+  confirmDlg(t('del'), `${it.name} — ${t('confirmDel')}`, t('del'), () => {
+    Sync.ops = Sync.ops.filter(o => o.itemId !== id); syncSaveOps();
+    DB.items = DB.items.filter(x => x.id !== id);
+    delete ui.saleCart[id];
+    if (ui.purItem === id) ui.purItem = '';
+    save(); renderApp(); toast(t('deleted'), 'ok');
+  });
 }
 function editItemDlg(id) {
   const it = DB.items.find(x => x.id === id); if (!it) return;
@@ -1592,7 +1611,7 @@ function settingsHTML() {
   </div>` : ''}
 
   <div class="card glass">
-    <div class="kv"><span>${t('version')}</span><b>PharmaPOS 1.5</b></div>
+    <div class="kv"><span>${t('version')}</span><b>PharmaPOS 1.6</b></div>
     <p class="small" style="margin-top:8px">${t('about')}</p>
   </div>`;
 }
@@ -1732,7 +1751,8 @@ function bindView() {
   const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };
   // sale
   on('#saleSearch', 'input', e => { ui.saleSearch = e.target.value; renderApp(); const s = $('#saleSearch'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } });
-  $$('[data-add]').forEach(b => b.onclick = () => addToCart(b.dataset.add));
+  $$('[data-add-row]').forEach(el => el.onclick = () => addToCart(el.dataset.addRow));
+  $$('[data-add]').forEach(b => b.onclick = e => { e.stopPropagation(); addToCart(b.dataset.add); });
   $$('[data-inc]').forEach(b => b.onclick = () => setQty(b.dataset.inc, (ui.saleCart[b.dataset.inc] || 0) + 1));
   $$('[data-dec]').forEach(b => b.onclick = () => setQty(b.dataset.dec, (ui.saleCart[b.dataset.dec] || 0) - 1));
   $$('[data-rm]').forEach(b => b.onclick = () => { delete ui.saleCart[b.dataset.rm]; renderApp(); });
@@ -1760,6 +1780,7 @@ function bindView() {
   on('#purSearch', 'input', e => { ui.purSearch = e.target.value; renderApp(); const s = $('#purSearch'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } });
   on('#purSave', 'click', savePurchase);
   $$('[data-edit-item]').forEach(b => b.onclick = () => editItemDlg(b.dataset.editItem));
+  $$('[data-del-item]').forEach(b => b.onclick = () => deleteItem(b.dataset.delItem));
   // customer
   on('#custSearch', 'input', e => { ui.custSearch = e.target.value; renderApp(); const s = $('#custSearch'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } });
   on('#sortAlpha', 'click', () => { ui.custSort = 'alpha'; renderApp(); });
