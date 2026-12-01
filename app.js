@@ -171,6 +171,26 @@ Object.assign(I18N.my, {
   syncJoinWarn:'ဒီစက်မှာ ဒေတာ ရှိပြီးသားပါ — ချိတ်ဆက်ရင် ဒေတာ ပေါင်းပါမယ်။ ပစ္စည်း လက်ကျန်ကို ပြီးရင် စစ်ပါ။',
   syncJoined:'ချိတ်ဆက်ပြီး — ဒေတာ ပေါင်းပြီးပါပြီ',
   syncCopyHint:'ကုဒ်ကို လျှို့ဝှက်ထားပါ — ကုဒ်သိတဲ့သူ စက်က ဒေတာ ဖတ်/ပြင် နိုင်ပါတယ်။',
+  syncDiagBtn:'ချိတ်ဆက်မှု စစ်ဆေးရန်',
+  syncDiagRunning:'စစ်ဆေးနေပါတယ်…',
+  syncDiagStepCfg:'Config ဖတ်ခြင်း',
+  syncDiagStepSdk:'Firebase SDK',
+  syncDiagStepNet:'Google သို့ ဆက်သွယ်မှု',
+  syncDiagStepAuth:'Anonymous sign-in',
+  syncDiagStepRead:'Firestore ဖတ်ခြင်း',
+  syncDiagSkipped:'ကျော်သွားသည်',
+  syncDiagAlreadyIn:'ဝင်ပြီးသား',
+  syncDiagFound:'settings တွေ့ပါတယ်',
+  syncDiagNotFound:'settings မတွေ့သေးပါ (ဖတ်လို့ရပါတယ်)',
+  syncDiagEmpty:'config အလွတ် ဖြစ်နေပါတယ်',
+  syncDiagBadFmt:'config ပုံစံ မမှန်ပါ',
+  syncDiagNoKey:'apiKey မပါပါ',
+  syncDiagNoProj:'projectId မပါပါ',
+  syncDiagNoApp:'appId မပါပါ',
+  syncDiagSdkNoFb:'firebase မတွေ့ပါ',
+  syncDiagSdkNoAuth:'auth မပါပါ',
+  syncDiagSdkNoFs:'firestore မပါပါ',
+  syncDiagNoFs:'firestore မရပါ',
 });
 Object.assign(I18N.en, {
   syncTitle:'Cloud Sync',
@@ -199,6 +219,26 @@ Object.assign(I18N.en, {
   syncJoinWarn:'This device already has data — joining will merge it. Please check item stock afterwards.',
   syncJoined:'Joined — data merged',
   syncCopyHint:'Keep the code secret — anyone with it can read and change the shop data.',
+  syncDiagBtn:'Test connection',
+  syncDiagRunning:'Testing…',
+  syncDiagStepCfg:'Config parse',
+  syncDiagStepSdk:'Firebase SDK',
+  syncDiagStepNet:'Network to Google',
+  syncDiagStepAuth:'Anonymous sign-in',
+  syncDiagStepRead:'Firestore read',
+  syncDiagSkipped:'Skipped',
+  syncDiagAlreadyIn:'Already signed in',
+  syncDiagFound:'settings found',
+  syncDiagNotFound:'settings not found yet (read OK)',
+  syncDiagEmpty:'Config is empty',
+  syncDiagBadFmt:'Config format is invalid',
+  syncDiagNoKey:'apiKey is missing',
+  syncDiagNoProj:'projectId is missing',
+  syncDiagNoApp:'appId is missing',
+  syncDiagSdkNoFb:'firebase not found',
+  syncDiagSdkNoAuth:'auth is missing',
+  syncDiagSdkNoFs:'firestore is missing',
+  syncDiagNoFs:'firestore unavailable',
 });
 
 let LANG = 'my';
@@ -284,7 +324,7 @@ const Sync = {
   pushTimer: null, retryTimer: null, pullTimer: null,
   applying: false, pulling: false, queueBusy: false, pushing: false,
   settingsUpdatedAt: 0, settingsDirty: false, _pw: false, _timersStarted: false,
-  _firstPush: true, _everPushed: false,
+  _firstPush: true, _everPushed: false, lastErr: '',
 };
 
 function syncLoadPersisted() {
@@ -310,6 +350,8 @@ function syncSnapshotState() {
 }
 function syncSetStatus(st, msg) {
   Sync.status = st;
+  if (st === 'online' || st === 'off') Sync.lastErr = '';
+  if (msg) Sync.lastErr = msg;
   const chip = $('#syncChip');
   if (chip) {
     const map = { off: ['blue', 'syncChipOff'], online: ['green', 'syncChipOn'], syncing: ['amber', 'syncChipSyncing'], offline: ['red', 'syncChipOffline'], error: ['red', 'syncChipErr'], connecting: ['amber', 'syncChipSyncing'] };
@@ -317,8 +359,9 @@ function syncSetStatus(st, msg) {
     chip.className = 'pill ' + m[0];
     chip.textContent = '☁️ ' + t(m[1]);
   }
+  const showMsg = msg || ((st === 'error' || st === 'offline') && Sync.lastErr ? Sync.lastErr : '');
   const line = $('#syncStatusLine');
-  if (line) line.textContent = t('syncStatus') + ': ' + t(( { off: 'syncChipOff', online: 'syncChipOn', syncing: 'syncChipSyncing', offline: 'syncChipOffline', error: 'syncChipErr', connecting: 'syncChipSyncing' })[st] || 'syncChipOff') + (Sync.code ? ' · ' + Sync.code : '') + (msg ? ' — ' + msg : '');
+  if (line) line.textContent = t('syncStatus') + ': ' + t(( { off: 'syncChipOff', online: 'syncChipOn', syncing: 'syncChipSyncing', offline: 'syncChipOffline', error: 'syncChipErr', connecting: 'syncChipSyncing' })[st] || 'syncChipOff') + (Sync.code ? ' · ' + Sync.code : '') + (showMsg ? ' — ' + showMsg : '');
 }
 function syncStampDirty() {
   if (!Sync.lastPushed || Sync.applying) return;
@@ -617,10 +660,11 @@ async function syncEnable() {
     Sync.pulling = false;
     console.warn('sync enable failed', e);
     const msg = String((e && e.code) || (e && e.message) || e);
-    if (/permission|denied/i.test(msg)) { syncSetStatus('error'); toast(t('syncErrRules'), 'err'); }
-    else if (/auth|api-key|api key|invalid/i.test(msg)) { syncSetStatus('error'); toast(t('syncErrAuth'), 'err'); }
-    else if (/network|unavailable|failed to fetch|timeout/i.test(msg)) { syncSetStatus('offline'); toast(t('syncErrNet'), 'err'); }
-    else { syncSetStatus('error'); toast(t('syncErrAuth'), 'err'); }
+    const code = (e && e.code) ? String(e.code) : 'unknown';
+    if (/permission|denied/i.test(msg)) { syncSetStatus('error', code); toast(t('syncErrRules'), 'err'); }
+    else if (/auth|api-key|api key|invalid/i.test(msg)) { syncSetStatus('error', code); toast(t('syncErrAuth'), 'err'); }
+    else if (/network|unavailable|failed to fetch|timeout/i.test(msg)) { syncSetStatus('offline', code); toast(t('syncErrNet'), 'err'); }
+    else { syncSetStatus('error', code); toast(t('syncErrAuth'), 'err'); }
   }
 }
 async function syncConnect() {
@@ -651,6 +695,123 @@ async function syncConnect() {
     clearTimeout(Sync.retryTimer);
     Sync.retryTimer = setTimeout(() => syncConnect(), 30000);
   }
+}
+/* ---------------- connection diagnostics (v1.3.1) ----------------
+   "Test connection" checks each sync step separately and shows ✓/✗ per
+   step, so a failing device can tell us exactly where it stops.
+   It never changes sync state, never creates a shop code, never saves a
+   config, and never displays api keys, tokens or uids. If the test itself
+   signed in (and sync was not configured), it signs out again. */
+async function syncTestConnection() {
+  const btn = $('#syncDiagBtn');
+  const btnLabel = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '🔍 ' + t('syncDiagRunning'); }
+  const names = [t('syncDiagStepCfg'), t('syncDiagStepSdk'), t('syncDiagStepNet'), t('syncDiagStepAuth'), t('syncDiagStepRead')];
+  const results = names.map(n => ({ name: n, state: 'run', detail: '' }));
+  const render = () => {
+    const el = $('#syncDiagResults');
+    if (!el) return;
+    el.innerHTML = results.map(r => {
+      const cls = r.state === 'ok' ? 'diag-ok' : r.state === 'fail' ? 'diag-fail' : r.state === 'skip' ? 'diag-skip' : 'diag-run';
+      const mark = r.state === 'ok' ? '✓' : r.state === 'fail' ? '✗' : r.state === 'skip' ? '–' : '…';
+      return `<div class="diag-row ${cls}"><span class="diag-mark">${mark}</span><span class="diag-name">${esc(r.name)}</span><span class="diag-detail">${esc(r.detail || '')}</span></div>`;
+    }).join('');
+  };
+  const set = (i, state, detail) => { results[i] = { name: results[i].name, state, detail: detail || '' }; render(); };
+  const skipRest = (from) => { for (let i = from; i < 5; i++) set(i, 'skip', t('syncDiagSkipped')); };
+  const errInfo = e => {
+    const c = e && e.code ? String(e.code) : '';
+    const m = String((e && e.message) || e || '').replace(/\s+/g, ' ');
+    const s = c ? (m && m !== c ? c + ': ' + m : c) : m;
+    return s.slice(0, 120);
+  };
+  const done = () => { if (btn) { btn.disabled = false; btn.textContent = btnLabel; } };
+  render();
+
+  // (a) config parse
+  const field = $('#syncCfg');
+  const raw = field ? field.value : (Sync.cfg ? JSON.stringify(Sync.cfg.config) : '');
+  const cfg = parseFirebaseConfig(raw);
+  if (!cfg) {
+    let why = t('syncDiagBadFmt');
+    if (!raw.trim()) why = t('syncDiagEmpty');
+    else if (!/apiKey/i.test(raw)) why = t('syncDiagNoKey');
+    else if (!/projectId/i.test(raw)) why = t('syncDiagNoProj');
+    else if (!/appId/i.test(raw)) why = t('syncDiagNoApp');
+    set(0, 'fail', why); skipRest(1); done(); return;
+  }
+  set(0, 'ok', cfg.projectId);
+
+  // (b) Firebase SDK loaded
+  const fb = FB();
+  if (!fb) { set(1, 'fail', t('syncDiagSdkNoFb')); skipRest(2); done(); return; }
+  const missing = [];
+  if (typeof fb.auth !== 'function') missing.push(t('syncDiagSdkNoAuth'));
+  if (typeof fb.firestore !== 'function') missing.push(t('syncDiagSdkNoFs'));
+  if (missing.length) { set(1, 'fail', missing.join(', ')); skipRest(2); done(); return; }
+  set(1, 'ok', '');
+
+  // (c) network to Google — plain fetch; any HTTP response means reached
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10000);
+    let resp;
+    try {
+      resp = await fetch('https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(cfg.projectId) + '/databases/(default)/documents/shops?pageSize=1&key=' + encodeURIComponent(cfg.apiKey), { method: 'GET', signal: ctrl.signal });
+    } finally { clearTimeout(timer); }
+    set(2, 'ok', 'HTTP ' + resp.status);
+  } catch (e) {
+    set(2, 'fail', String((e && e.name === 'AbortError') ? 'timeout (10s)' : ((e && e.message) || e || '')).replace(/\s+/g, ' ').slice(0, 120));
+    skipRest(3); done(); return;
+  }
+
+  // (d) anonymous sign-in (skipped if already signed in)
+  let signedInByTest = false;
+  let db = null;
+  const alreadyIn = !!(Sync.cfg && Sync.uid);
+  if (alreadyIn) {
+    set(3, 'skip', t('syncDiagAlreadyIn'));
+    db = Sync.db;
+    if (!db) { try { db = fb.firestore(); } catch (e) { db = null; } }
+  } else {
+    try {
+      if (fb.apps && fb.apps.length) {
+        const app0 = fb.apps[0];
+        if (app0.options && app0.options.projectId && app0.options.projectId !== cfg.projectId) {
+          try { await app0.delete(); } catch (e) {}
+          fb.initializeApp(cfg);
+        }
+      } else fb.initializeApp(cfg);
+      const cred = await fb.auth().signInAnonymously();
+      if (cred && cred.user && cred.user.uid) signedInByTest = true;
+      set(3, 'ok', '');
+      db = fb.firestore();
+    } catch (e) {
+      set(3, 'fail', errInfo(e)); skipRest(4); done(); return;
+    }
+  }
+
+  // (e) Firestore read — shop settings if a code is given, else a list probe
+  try {
+    if (!db) throw { code: '', message: t('syncDiagNoFs') };
+    const codeField = $('#syncCode');
+    const code = (codeField ? codeField.value.trim() : '') || Sync.code || '';
+    if (code) {
+      const snap = await db.collection('shops').doc(code).collection('meta').doc('settings').get();
+      set(4, 'ok', snap && snap.exists ? t('syncDiagFound') : t('syncDiagNotFound'));
+    } else {
+      await db.collection('shops').limit(1).get();
+      set(4, 'ok', '');
+    }
+  } catch (e) {
+    set(4, 'fail', errInfo(e));
+  }
+
+  // leave no session behind when the test signed in on an unconfigured device
+  if (signedInByTest && !Sync.cfg) {
+    try { await fb.auth().signOut(); } catch (e) {}
+  }
+  done();
 }
 function syncDisconnect() {
   syncStopListeners();
@@ -797,9 +958,13 @@ const ui = {
   saleCart: {}, saleSearch: '', saleFee: null, saleDiscount: '',
   saleCustomer: '', saleCash: '',
   purSearch: '', purNew: false, purItem: '',
+  // Purchase-form draft: survives renderApp() rebuilds (search typing,
+  // mode switches, sync-triggered refreshes). Cleared only on save.
+  purDraft: { date: '', name: '', unit: '', min: '', qty: '1', buy: '', sell: '', supp: '', exp: '' },
   custSearch: '', custSort: 'alpha', custDetail: null,
   repPeriod: 'daily', repDate: todayStr(),
 };
+function freshPurDraft() { return { date: '', name: '', unit: '', min: '', qty: '1', buy: '', sell: '', supp: '', exp: '' }; }
 function renderApp() {
   applyTheme();
   const u = currentUser();
@@ -974,31 +1139,34 @@ function purchaseHTML() {
   const q = ui.purSearch.trim().toLowerCase();
   const items = q ? DB.items.filter(i => i.name.toLowerCase().includes(q)) : DB.items;
   const selItem = !ui.purNew ? DB.items.find(x => x.id === ui.purItem) : null;
+  const d = ui.purDraft;
+  // Sell price: a typed draft wins; otherwise prefill from the selected item.
+  const sellVal = d.sell !== '' ? d.sell : (selItem ? selItem.sellPrice : '');
   return `
   <div class="card glass">
     <h3>📦 ${t('purchase')}</h3>
-    <div class="field"><label>${t('date')}</label><input id="purDate" type="date" value="${todayStr()}"></div>
+    <div class="field"><label>${t('date')}</label><input id="purDate" type="date" value="${esc(d.date || todayStr())}"></div>
     <div class="seg">
       <button id="purModeExist" class="${!ui.purNew ? 'active' : ''}">${t('existingItem')}</button>
       <button id="purModeNew" class="${ui.purNew ? 'active' : ''}">${t('addItem')}</button>
     </div>
     ${ui.purNew ? `
-      <div class="field"><label>${t('itemName')} *</label><input id="purName" autocomplete="off"></div>
+      <div class="field"><label>${t('itemName')} *</label><input id="purName" value="${esc(d.name)}" autocomplete="off"></div>
       <div class="row">
-        <div class="field"><label>${t('unit')}</label><input id="purUnit" value="ပြား" autocomplete="off"></div>
-        <div class="field"><label>${t('minStock')}</label><input id="purMin" type="number" min="0" value="${DB.settings.defaultMin}" inputmode="numeric"></div>
+        <div class="field"><label>${t('unit')}</label><input id="purUnit" value="${esc(d.unit || 'ပြား')}" autocomplete="off"></div>
+        <div class="field"><label>${t('minStock')}</label><input id="purMin" type="number" min="0" value="${esc(d.min || DB.settings.defaultMin)}" inputmode="numeric"></div>
       </div>` : `
       <div class="field"><label>${t('existingItem')}</label>
         <select id="purItem"><option value="">—</option>
         ${DB.items.map(i => `<option value="${i.id}" ${ui.purItem === i.id ? 'selected' : ''}>${esc(i.name)} (${t('stock')}: ${i.stock})</option>`).join('')}
         </select></div>`}
     <div class="row">
-      <div class="field"><label>${t('qty')} *</label><input id="purQty" type="number" min="1" value="1" inputmode="numeric"></div>
-      <div class="field"><label>${t('buyPrice')} *</label><input id="purBuy" type="number" min="0" inputmode="numeric"></div>
+      <div class="field"><label>${t('qty')} *</label><input id="purQty" type="number" min="1" value="${esc(d.qty || '1')}" inputmode="numeric"></div>
+      <div class="field"><label>${t('buyPrice')} *</label><input id="purBuy" type="number" min="0" value="${esc(d.buy)}" inputmode="numeric"></div>
     </div>
-    <div class="field"><label>${t('sellPrice')}${ui.purNew ? ' *' : ''}</label><input id="purSell" type="number" min="0" inputmode="numeric" value="${selItem ? selItem.sellPrice : ''}"></div>
-    <div class="field"><label>${t('supplier')}</label><input id="purSupp" autocomplete="off"></div>
-    <div class="field"><label>${t('expiryDate')}</label><input id="purExp" type="date"></div>
+    <div class="field"><label>${t('sellPrice')}${ui.purNew ? ' *' : ''}</label><input id="purSell" type="number" min="0" inputmode="numeric" value="${esc(sellVal)}"></div>
+    <div class="field"><label>${t('supplier')}</label><input id="purSupp" value="${esc(d.supp)}" autocomplete="off"></div>
+    <div class="field"><label>${t('expiryDate')}</label><input id="purExp" type="date" value="${esc(d.exp)}"></div>
     <button class="btn primary block" id="purSave">${t('save')}</button>
   </div>
 
@@ -1049,7 +1217,7 @@ function savePurchase() {
   item.stock += qty;
   syncEnqueueStockOp(item.id, qty);
   DB.purchases.push({ id: uid(), date, itemId: item.id, itemName: item.name, qty, buyPrice: buy, supplier: supp, expiry: ($('#purExp').value || ''), total: qty * buy });
-  save(); ui.purItem = item.id; renderApp(); toast(t('purchased') + ' · ' + fmt(qty * buy), 'ok');
+  save(); ui.purItem = item.id; ui.purDraft = freshPurDraft(); renderApp(); toast(t('purchased') + ' · ' + fmt(qty * buy), 'ok');
 }
 function editItemDlg(id) {
   const it = DB.items.find(x => x.id === id); if (!it) return;
@@ -1382,6 +1550,8 @@ function settingsHTML() {
       <input id="syncCode" autocomplete="off" placeholder="POS-________">
       <p class="small" style="margin-top:4px">${t('syncCodeHint')}</p></div>
     <button class="btn primary block" id="syncEnable">${t('syncEnable')}</button>`}
+    <button class="btn ghost block" id="syncDiagBtn" style="margin-top:12px">🔍 ${t('syncDiagBtn')}</button>
+    <div id="syncDiagResults" class="diag-list"></div>
     <div class="field" style="margin-top:12px"><label>${t('syncRules')}</label>
       <textarea id="syncRules" rows="7" readonly>${esc(FIRESTORE_RULES)}</textarea></div>
     <button class="btn ghost block" id="syncCopyRules">📋 ${t('syncCopyRules')}</button>
@@ -1422,7 +1592,7 @@ function settingsHTML() {
   </div>` : ''}
 
   <div class="card glass">
-    <div class="kv"><span>${t('version')}</span><b>PharmaPOS 1.3.0</b></div>
+    <div class="kv"><span>${t('version')}</span><b>PharmaPOS 1.5</b></div>
     <p class="small" style="margin-top:8px">${t('about')}</p>
   </div>`;
 }
@@ -1580,7 +1750,13 @@ function bindView() {
   // purchase
   on('#purModeExist', 'click', () => { ui.purNew = false; renderApp(); });
   on('#purModeNew', 'click', () => { ui.purNew = true; renderApp(); });
-  on('#purItem', 'change', e => { ui.purItem = e.target.value; const it = DB.items.find(x => x.id === ui.purItem); const f = $('#purSell'); if (f) f.value = it ? it.sellPrice : ''; });
+  on('#purItem', 'change', e => { ui.purItem = e.target.value; const it = DB.items.find(x => x.id === ui.purItem); ui.purDraft.sell = it ? String(it.sellPrice) : ''; const f = $('#purSell'); if (f) f.value = it ? it.sellPrice : ''; });
+  // Purchase-form draft: record every keystroke/pick WITHOUT re-rendering,
+  // so renderApp() (search typing, sync refresh) never wipes the form.
+  [['#purDate', 'date'], ['#purName', 'name'], ['#purUnit', 'unit'], ['#purMin', 'min'], ['#purQty', 'qty'], ['#purBuy', 'buy'], ['#purSell', 'sell'], ['#purSupp', 'supp'], ['#purExp', 'exp']].forEach(([sel, key]) => {
+    on(sel, 'input', e => { ui.purDraft[key] = e.target.value; });
+    on(sel, 'change', e => { ui.purDraft[key] = e.target.value; });
+  });
   on('#purSearch', 'input', e => { ui.purSearch = e.target.value; renderApp(); const s = $('#purSearch'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } });
   on('#purSave', 'click', savePurchase);
   $$('[data-edit-item]').forEach(b => b.onclick = () => editItemDlg(b.dataset.editItem));
@@ -1630,6 +1806,7 @@ function bindView() {
   // cloud sync
   on('#syncEnable', 'click', syncEnable);
   on('#syncDisconnect', 'click', syncDisconnect);
+  on('#syncDiagBtn', 'click', syncTestConnection);
   on('#syncCopyCode', 'click', () => copyText(Sync.code || ''));
   on('#syncCopyRules', 'click', () => copyText(FIRESTORE_RULES));
   on('#expBtn', 'click', exportBackup);
