@@ -180,6 +180,9 @@ body.dark .hero-value{
 .searchbar{position:sticky;top:70px;z-index:10;margin-bottom:12px;
   background:var(--input-bg);padding:8px;border-radius:14px;
   box-shadow:0 4px 14px rgba(30,58,138,.10)}
+/* v1.7: filtered lists are replaced in place while typing — keep the browser's
+   scroll anchoring from moving the page when the list shrinks/grows. */
+#saleResults,#purResults,#custResults,#cartLines{overflow-anchor:none}
 .divider{height:1px;background:var(--stroke);margin:14px 0}
 
 /* ---------- modal / toast ---------- */

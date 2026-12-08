@@ -969,6 +969,12 @@ function renderApp() {
   // Keep the user's scroll position: rebuilding the view used to throw
   // the user back to the top on every "+" tap / search keystroke (v1.6).
   const scrollY = window.scrollY;
+  // v1.7: if the user is typing in a field, a rebuild (e.g. a sync
+  // refresh) must not steal focus or close the soft keyboard. Remember
+  // the focused input and restore it (with caret) after re-binding.
+  const ae = document.activeElement;
+  const focusId = (ae && ae.id) ? ae.id : '';
+  const focusSel = focusId ? [ae.selectionStart, ae.selectionEnd] : null;
   applyTheme();
   const u = currentUser();
   if (!u) { renderAuth(); return; }
@@ -990,6 +996,13 @@ function renderApp() {
   bindView();
   $$('[data-i18n]').forEach(el => { const k = el.dataset.i18n; if (I18N[LANG][k]) el.textContent = I18N[LANG][k]; });
   syncSetStatus(Sync.status);
+  if (focusId) {
+    const el = document.getElementById(focusId);
+    if (el && el.focus) {
+      el.focus({ preventScroll: true });
+      if (focusSel && el.setSelectionRange) { try { el.setSelectionRange(focusSel[0], focusSel[1]); } catch (e) {} }
+    }
+  }
   window.scrollTo(0, scrollY);
 }
 function setLang(l) { LANG = l; DB.settings.lang = l; save(); renderApp(); }
@@ -1010,43 +1023,27 @@ function saleTotal() { return Math.max(0, cartSubtotal() + saleFee() - num(ui.sa
 function saleHTML() {
   const lines = cartLines();
   const sub = cartSubtotal(), fee = saleFee(), total = saleTotal();
-  const q = ui.saleSearch.trim().toLowerCase();
-  const found = q ? DB.items.filter(i => i.name.toLowerCase().includes(q)).slice(0, 30) : DB.items.slice(0, 30);
   const received = ui.saleCash === '' ? total : num(ui.saleCash);
   const diff = received - total;
   return `
   <div class="card glass">
     <h3>🛒 ${t('sale')}</h3>
     <div class="searchbar"><input id="saleSearch" placeholder="${t('searchItem')}" value="${esc(ui.saleSearch)}" autocomplete="off"></div>
-    ${found.length === 0 ? `<div class="empty">${t('noItems')}</div>` : found.map(i => `
-      <div class="list-item glass" data-add-row="${i.id}">
-        <div class="grow"><div class="t">${esc(i.name)}</div>
-          <div class="s">${esc(i.unit)} · ${fmt(i.sellPrice)} · ${t('stock')}: ${i.stock}</div></div>
-        ${ui.saleCart[i.id] ? `<span class="pill blue">✓ ${ui.saleCart[i.id]} ${t('inCart')}</span>` : ''}
-        <span class="pill ${i.stock <= i.minStock ? 'red' : 'green'}">${i.stock <= i.minStock ? t('lowStock') : i.stock}</span>
-        <button class="btn sm primary add-btn" data-add="${i.id}">+</button>
-      </div>`).join('')}
+    <div id="saleResults">${saleResultsHTML()}</div>
   </div>
 
   <div class="card glass">
-    <h3>${t('cart')} (${lines.length})</h3>
-    ${lines.length === 0 ? `<div class="empty">${t('emptyCart')}</div>` : lines.map(l => `
-      <div class="list-item glass" style="cursor:default">
-        <div class="grow"><div class="t">${esc(l.name)}</div><div class="s">${fmt(l.sellPrice)} × ${l.qty} = ${fmt(l.qty * l.sellPrice)}</div></div>
-        <button class="qty-btn" data-dec="${l.id}">−</button>
-        <input class="qty-input" type="number" min="1" max="${l.stock}" value="${l.qty}" data-qty="${l.id}" inputmode="numeric">
-        <button class="qty-btn" data-inc="${l.id}">+</button>
-        <button class="btn sm ghost" data-rm="${l.id}">✕</button>
-      </div>`).join('')}
+    <h3>${t('cart')} (<span id="cartCount">${lines.length}</span>)</h3>
+    <div id="cartLines">${cartLinesHTML()}</div>
     <div class="divider"></div>
     <div class="row">
       <div class="field"><label>${t('serviceFee')}</label><input id="saleFee" type="number" min="0" value="${fee}" inputmode="numeric"></div>
       <div class="field"><label>${t('discount')}</label><input id="saleDiscount" type="number" min="0" value="${esc(ui.saleDiscount)}" inputmode="numeric"></div>
     </div>
-    <div class="total-line"><span>${t('subtotal')}</span><b>${fmt(sub)}</b></div>
-    <div class="total-line"><span>${t('serviceFee')}</span><b>${fmt(fee)}</b></div>
-    <div class="total-line"><span>${t('discount')}</span><b>− ${fmt(num(ui.saleDiscount))}</b></div>
-    <div class="total-line grand"><span>${t('total')}</span><b>${fmt(total)}</b></div>
+    <div class="total-line"><span>${t('subtotal')}</span><b id="totSub">${fmt(sub)}</b></div>
+    <div class="total-line"><span>${t('serviceFee')}</span><b id="totFee">${fmt(fee)}</b></div>
+    <div class="total-line"><span>${t('discount')}</span><b id="totDisc">− ${fmt(num(ui.saleDiscount))}</b></div>
+    <div class="total-line grand"><span>${t('total')}</span><b id="totGrand">${fmt(total)}</b></div>
     <div class="field" style="margin-top:12px"><label>${t('pickCustomer')}</label>
       <select id="saleCustomer"><option value="">—</option>
       ${DB.customers.map(c => `<option value="${c.id}" ${ui.saleCustomer === c.id ? 'selected' : ''}>${esc(c.name)} (${fmt(customerDebt(c.id))} ${t('debt')})</option>`).join('')}
@@ -1054,8 +1051,8 @@ function saleHTML() {
       <p class="small" style="margin-top:4px">${t('optionalCust')}</p></div>
     <div class="field"><label>${t('amountGiven')}</label>
       <input id="saleCash" type="number" min="0" value="${esc(ui.saleCash)}" inputmode="numeric" placeholder="${fmt(total)}"></div>
-    <div class="total-line"><span>${diff >= 0 ? t('changeDue') : t('remainingDebt')}</span><b class="${diff < 0 ? 'money debt' : ''}">${fmt(Math.abs(diff))}</b></div>
-    ${diff < 0 && !ui.saleCustomer ? `<p class="small" style="color:var(--red);margin-bottom:8px">${t('needCustomerDebt')}</p>` : ''}
+    <div class="total-line"><span id="totDiffLabel">${diff >= 0 ? t('changeDue') : t('remainingDebt')}</span><b id="totDiff" class="${diff < 0 ? 'money debt' : ''}">${fmt(Math.abs(diff))}</b></div>
+    <p id="debtWarn" class="small" style="color:var(--red);margin-bottom:8px;${(diff < 0 && !ui.saleCustomer) ? '' : 'display:none'}">${t('needCustomerDebt')}</p>
     <button class="btn primary block" id="completeSale" style="margin-top:8px">${t('completeSale')}</button>
   </div>
 
@@ -1063,6 +1060,82 @@ function saleHTML() {
     <h3>${t('todaySales')}</h3>
     ${todaySalesList()}
   </div>`;
+}
+/* ---- In-place updates, v1.7 ----
+   Typing in a search box used to call renderApp() on every keystroke,
+   which destroyed and recreated the input itself — on the Pad WebView
+   that reads as a full refresh and closes the soft keyboard. These
+   helpers update ONLY the list / totals that changed; the input the
+   user is typing in is never touched. */
+function saleResultsHTML() {
+  const q = ui.saleSearch.trim().toLowerCase();
+  const found = q ? DB.items.filter(i => i.name.toLowerCase().includes(q)).slice(0, 30) : DB.items.slice(0, 30);
+  if (found.length === 0) return `<div class="empty">${t('noItems')}</div>`;
+  return found.map(i => `
+      <div class="list-item glass" data-add-row="${i.id}">
+        <div class="grow"><div class="t">${esc(i.name)}</div>
+          <div class="s">${esc(i.unit)} · ${fmt(i.sellPrice)} · ${t('stock')}: ${i.stock}</div></div>
+        ${ui.saleCart[i.id] ? `<span class="pill blue">✓ ${ui.saleCart[i.id]} ${t('inCart')}</span>` : ''}
+        <span class="pill ${i.stock <= i.minStock ? 'red' : 'green'}">${i.stock <= i.minStock ? t('lowStock') : i.stock}</span>
+        <button class="btn sm primary add-btn" data-add="${i.id}">+</button>
+      </div>`).join('');
+}
+function bindSaleResults() {
+  $$('#saleResults [data-add-row]').forEach(el => el.onclick = () => addToCart(el.dataset.addRow));
+  $$('#saleResults [data-add]').forEach(b => b.onclick = e => { e.stopPropagation(); addToCart(b.dataset.add); });
+}
+/* v1.7: the filtered list shrinks the card, so a sticky search bar rides up
+   with it; if the focused input leaves the viewport, bring it back
+   synchronously (Chrome would do it a beat later, after a visible flicker). */
+function keepInputVisible(id) {
+  const inp = document.getElementById(id);
+  if (!inp || document.activeElement !== inp) return;
+  const r = inp.getBoundingClientRect();
+  if (r.top < 0 || r.bottom > window.innerHeight) inp.scrollIntoView({ block: 'nearest' });
+}
+function refreshSaleResults() {
+  const c = $('#saleResults'); if (!c) return;
+  const sy = window.scrollY;
+  c.innerHTML = saleResultsHTML(); bindSaleResults();
+  window.scrollTo(0, sy);
+  keepInputVisible('saleSearch');
+}
+function cartLinesHTML() {
+  const lines = cartLines();
+  if (lines.length === 0) return `<div class="empty">${t('emptyCart')}</div>`;
+  return lines.map(l => `
+      <div class="list-item glass" style="cursor:default">
+        <div class="grow"><div class="t">${esc(l.name)}</div><div class="s">${fmt(l.sellPrice)} × ${l.qty} = ${fmt(l.qty * l.sellPrice)}</div></div>
+        <button class="qty-btn" data-dec="${l.id}">−</button>
+        <input class="qty-input" type="number" min="1" max="${l.stock}" value="${l.qty}" data-qty="${l.id}" inputmode="numeric">
+        <button class="qty-btn" data-inc="${l.id}">+</button>
+        <button class="btn sm ghost" data-rm="${l.id}">✕</button>
+      </div>`).join('');
+}
+function bindCartLines() {
+  $$('#cartLines [data-inc]').forEach(b => b.onclick = () => setQty(b.dataset.inc, (ui.saleCart[b.dataset.inc] || 0) + 1));
+  $$('#cartLines [data-dec]').forEach(b => b.onclick = () => setQty(b.dataset.dec, (ui.saleCart[b.dataset.dec] || 0) - 1));
+  $$('#cartLines [data-rm]').forEach(b => b.onclick = () => { delete ui.saleCart[b.dataset.rm]; refreshCart(); refreshSaleResults(); });
+  $$('#cartLines [data-qty]').forEach(inp => inp.addEventListener('change', () => setQty(inp.dataset.qty, inp.value)));
+}
+function refreshCart() {
+  const box = $('#cartLines'); if (!box) return;
+  box.innerHTML = cartLinesHTML(); bindCartLines();
+  const cc = $('#cartCount'); if (cc) cc.textContent = cartLines().length;
+  refreshSaleTotals();
+}
+function refreshSaleTotals() {
+  const sub = cartSubtotal(), fee = saleFee(), total = saleTotal();
+  const received = ui.saleCash === '' ? total : num(ui.saleCash);
+  const diff = received - total;
+  const set = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+  set('#totSub', fmt(sub)); set('#totFee', fmt(fee));
+  set('#totDisc', '− ' + fmt(num(ui.saleDiscount))); set('#totGrand', fmt(total));
+  set('#totDiffLabel', diff >= 0 ? t('changeDue') : t('remainingDebt'));
+  const dv = $('#totDiff');
+  if (dv) { dv.textContent = fmt(Math.abs(diff)); dv.classList.toggle('money', diff < 0); dv.classList.toggle('debt', diff < 0); }
+  const w = $('#debtWarn'); if (w) w.style.display = (diff < 0 && !ui.saleCustomer) ? '' : 'none';
+  const cash = $('#saleCash'); if (cash) cash.placeholder = fmt(total);
 }
 function todaySalesList() {
   const list = DB.sales.filter(s => s.date === todayStr()).slice().reverse();
@@ -1080,14 +1153,14 @@ function addToCart(id) {
   const it = DB.items.find(x => x.id === id); if (!it) return;
   const cur = ui.saleCart[id] || 0;
   if (cur + 1 > it.stock) { toast(t('overStock') + ` (${it.stock})`, 'err'); return; }
-  ui.saleCart[id] = cur + 1; renderApp();
+  ui.saleCart[id] = cur + 1; refreshSaleResults(); refreshCart();
 }
 function setQty(id, qty) {
   const it = DB.items.find(x => x.id === id); if (!it) return;
   qty = Math.floor(num(qty));
-  if (qty <= 0) { delete ui.saleCart[id]; renderApp(); return; }
-  if (qty > it.stock) { toast(t('overStock') + ` (${it.stock})`, 'err'); ui.saleCart[id] = it.stock; renderApp(); return; }
-  ui.saleCart[id] = qty; renderApp();
+  if (qty <= 0) { delete ui.saleCart[id]; refreshCart(); refreshSaleResults(); return; }
+  if (qty > it.stock) { toast(t('overStock') + ` (${it.stock})`, 'err'); ui.saleCart[id] = it.stock; refreshCart(); refreshSaleResults(); return; }
+  ui.saleCart[id] = qty; refreshCart(); refreshSaleResults();
 }
 function completeSale() {
   const lines = cartLines();
@@ -1141,8 +1214,6 @@ function expiryText(id) {
   return ` · ${t('expiryDate')}: ${dmy(e.date)}`;
 }
 function purchaseHTML() {
-  const q = ui.purSearch.trim().toLowerCase();
-  const items = q ? DB.items.filter(i => i.name.toLowerCase().includes(q)) : DB.items;
   const selItem = !ui.purNew ? DB.items.find(x => x.id === ui.purItem) : null;
   const d = ui.purDraft;
   // Sell price: a typed draft wins; otherwise prefill from the selected item.
@@ -1178,14 +1249,7 @@ function purchaseHTML() {
   <div class="card glass">
     <h3>${t('stockList')} (${DB.items.length})</h3>
     <div class="searchbar"><input id="purSearch" placeholder="${t('searchItem')}" value="${esc(ui.purSearch)}" autocomplete="off"></div>
-    ${items.length === 0 ? `<div class="empty">${t('noItems')}</div>` : items.map(i => `
-      <div class="list-item glass" style="cursor:default">
-        <div class="grow"><div class="t">${esc(i.name)}${expiryBadge(i.id)}</div>
-          <div class="s">${esc(i.unit)} · ${t('buyPrice')} ${fmt(i.buyPrice)} · ${t('sellPrice')} ${fmt(i.sellPrice)} · ${t('minStock')}: ${i.minStock}${i.lastSupplier ? ' · ' + esc(i.lastSupplier) : ''}${expiryText(i.id)}</div></div>
-        <span class="pill ${i.stock <= i.minStock ? 'red' : 'green'}">${t('stock')}: ${i.stock}</span>
-        <button class="btn sm ghost" data-edit-item="${i.id}">${t('edit')}</button>
-        <button class="btn sm danger" data-del-item="${i.id}">${t('del')}</button>
-      </div>`).join('')}
+    <div id="purResults">${purStockHTML()}</div>
   </div>
 
   <div class="card glass">
@@ -1193,6 +1257,30 @@ function purchaseHTML() {
     ${DB.purchases.length === 0 ? `<div class="empty">${t('noData')}</div>` : DB.purchases.slice().reverse().slice(0, 30).map(p => `
       <div class="kv"><span>${dmy(p.date)} · ${esc(p.itemName)} × ${p.qty}${p.supplier ? ' · ' + esc(p.supplier) : ''}${p.expiry ? ' · ' + t('expiryDate') + ': ' + dmy(p.expiry) : ''}</span><b>${fmt(p.total)}</b></div>`).join('')}
   </div>`;
+}
+function purStockHTML() {
+  const q = ui.purSearch.trim().toLowerCase();
+  const items = q ? DB.items.filter(i => i.name.toLowerCase().includes(q)) : DB.items;
+  if (items.length === 0) return `<div class="empty">${t('noItems')}</div>`;
+  return items.map(i => `
+      <div class="list-item glass" style="cursor:default">
+        <div class="grow"><div class="t">${esc(i.name)}${expiryBadge(i.id)}</div>
+          <div class="s">${esc(i.unit)} · ${t('buyPrice')} ${fmt(i.buyPrice)} · ${t('sellPrice')} ${fmt(i.sellPrice)} · ${t('minStock')}: ${i.minStock}${i.lastSupplier ? ' · ' + esc(i.lastSupplier) : ''}${expiryText(i.id)}</div></div>
+        <span class="pill ${i.stock <= i.minStock ? 'red' : 'green'}">${t('stock')}: ${i.stock}</span>
+        <button class="btn sm ghost" data-edit-item="${i.id}">${t('edit')}</button>
+        <button class="btn sm danger" data-del-item="${i.id}">${t('del')}</button>
+      </div>`).join('');
+}
+function bindPurResults() {
+  $$('#purResults [data-edit-item]').forEach(b => b.onclick = () => editItemDlg(b.dataset.editItem));
+  $$('#purResults [data-del-item]').forEach(b => b.onclick = () => deleteItem(b.dataset.delItem));
+}
+function refreshPurResults() {
+  const c = $('#purResults'); if (!c) return;
+  const sy = window.scrollY;
+  c.innerHTML = purStockHTML(); bindPurResults();
+  window.scrollTo(0, sy);
+  keepInputVisible('purSearch');
 }
 function savePurchase() {
   const date = $('#purDate').value || todayStr();
@@ -1282,7 +1370,6 @@ function sortedCustomers() {
 }
 function customerHTML() {
   if (ui.custDetail) return customerDetailHTML(ui.custDetail);
-  const list = sortedCustomers();
   return `
   <div class="card glass">
     <h3>👥 ${t('customer')} (${DB.customers.length}) · ${t('outstanding')}: <span class="money debt">${fmt(totalCustomerDebt())}</span></h3>
@@ -1292,15 +1379,30 @@ function customerHTML() {
       <button id="sortDebt" class="${ui.custSort === 'debt' ? 'active' : ''}">${t('sortDebt')}</button>
     </div>
     <button class="btn violet block" id="addCustBtn" style="margin-bottom:12px">+ ${t('addCustomer')}</button>
-    ${list.length === 0 ? `<div class="empty">${t('noCustomers')}</div>` : list.map(c => {
-      const d = customerDebt(c.id);
-      return `<div class="list-item glass" data-cust="${c.id}">
-        <div class="grow"><div class="t">${esc(c.name)}</div>
-          <div class="s">${c.age ? c.age + ' · ' : ''}${c.sex === 'male' ? t('male') : c.sex === 'female' ? t('female') : ''}${c.address ? ' · ' + esc(c.address) : ''}${c.phone ? ' · ' + esc(c.phone) : ''}</div></div>
-        <div style="text-align:right"><div class="money ${d > 0 ? 'debt' : ''}">${fmt(d)}</div><div class="small">${t('debt')}</div></div>
-      </div>`;
-    }).join('')}
+    <div id="custResults">${custListHTML()}</div>
   </div>`;
+}
+function custListHTML() {
+  const list = sortedCustomers();
+  if (list.length === 0) return `<div class="empty">${t('noCustomers')}</div>`;
+  return list.map(c => {
+    const d = customerDebt(c.id);
+    return `<div class="list-item glass" data-cust="${c.id}">
+      <div class="grow"><div class="t">${esc(c.name)}</div>
+        <div class="s">${c.age ? c.age + ' · ' : ''}${c.sex === 'male' ? t('male') : c.sex === 'female' ? t('female') : ''}${c.address ? ' · ' + esc(c.address) : ''}${c.phone ? ' · ' + esc(c.phone) : ''}</div></div>
+      <div style="text-align:right"><div class="money ${d > 0 ? 'debt' : ''}">${fmt(d)}</div><div class="small">${t('debt')}</div></div>
+    </div>`;
+  }).join('');
+}
+function bindCustResults() {
+  $$('#custResults [data-cust]').forEach(b => b.onclick = () => { ui.custDetail = b.dataset.cust; renderApp(); });
+}
+function refreshCustResults() {
+  const c = $('#custResults'); if (!c) return;
+  const sy = window.scrollY;
+  c.innerHTML = custListHTML(); bindCustResults();
+  window.scrollTo(0, sy);
+  keepInputVisible('custSearch');
 }
 function customerDetailHTML(id) {
   const c = DB.customers.find(x => x.id === id);
@@ -1611,7 +1713,7 @@ function settingsHTML() {
   </div>` : ''}
 
   <div class="card glass">
-    <div class="kv"><span>${t('version')}</span><b>PharmaPOS 1.6</b></div>
+    <div class="kv"><span>${t('version')}</span><b>PharmaPOS 1.7</b></div>
     <p class="small" style="margin-top:8px">${t('about')}</p>
   </div>`;
 }
@@ -1749,19 +1851,15 @@ function loadDemo() {
 /* ---------------- BINDINGS ---------------- */
 function bindView() {
   const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };
-  // sale
-  on('#saleSearch', 'input', e => { ui.saleSearch = e.target.value; renderApp(); const s = $('#saleSearch'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } });
-  $$('[data-add-row]').forEach(el => el.onclick = () => addToCart(el.dataset.addRow));
-  $$('[data-add]').forEach(b => b.onclick = e => { e.stopPropagation(); addToCart(b.dataset.add); });
-  $$('[data-inc]').forEach(b => b.onclick = () => setQty(b.dataset.inc, (ui.saleCart[b.dataset.inc] || 0) + 1));
-  $$('[data-dec]').forEach(b => b.onclick = () => setQty(b.dataset.dec, (ui.saleCart[b.dataset.dec] || 0) - 1));
-  $$('[data-rm]').forEach(b => b.onclick = () => { delete ui.saleCart[b.dataset.rm]; renderApp(); });
-  $$('[data-qty]').forEach(inp => inp.addEventListener('change', () => setQty(inp.dataset.qty, inp.value)));
-  on('#saleFee', 'change', e => { ui.saleFee = e.target.value; renderApp(); });
-  on('#saleDiscount', 'change', e => { ui.saleDiscount = e.target.value; renderApp(); });
-  on('#saleCustomer', 'change', e => { ui.saleCustomer = e.target.value; });
-  on('#saleCash', 'input', e => { ui.saleCash = e.target.value; });
-  on('#saleCash', 'change', () => renderApp());
+  // sale — v1.7: search typing and checkout numbers update in place;
+  // the view is NEVER rebuilt while the user types (keyboard stays open).
+  on('#saleSearch', 'input', e => { ui.saleSearch = e.target.value; refreshSaleResults(); });
+  bindSaleResults();
+  bindCartLines();
+  on('#saleFee', 'input', e => { ui.saleFee = e.target.value; refreshSaleTotals(); });
+  on('#saleDiscount', 'input', e => { ui.saleDiscount = e.target.value; refreshSaleTotals(); });
+  on('#saleCustomer', 'change', e => { ui.saleCustomer = e.target.value; refreshSaleTotals(); });
+  on('#saleCash', 'input', e => { ui.saleCash = e.target.value; refreshSaleTotals(); });
   on('#completeSale', 'click', completeSale);
   $$('[data-void]').forEach(b => b.onclick = () => confirmDlg(t('void'), t('voidConfirm'), t('void'), () => {
     const s = DB.sales.find(x => x.id === b.dataset.void);
@@ -1777,16 +1875,15 @@ function bindView() {
     on(sel, 'input', e => { ui.purDraft[key] = e.target.value; });
     on(sel, 'change', e => { ui.purDraft[key] = e.target.value; });
   });
-  on('#purSearch', 'input', e => { ui.purSearch = e.target.value; renderApp(); const s = $('#purSearch'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } });
+  on('#purSearch', 'input', e => { ui.purSearch = e.target.value; refreshPurResults(); });
   on('#purSave', 'click', savePurchase);
-  $$('[data-edit-item]').forEach(b => b.onclick = () => editItemDlg(b.dataset.editItem));
-  $$('[data-del-item]').forEach(b => b.onclick = () => deleteItem(b.dataset.delItem));
+  bindPurResults();
   // customer
-  on('#custSearch', 'input', e => { ui.custSearch = e.target.value; renderApp(); const s = $('#custSearch'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } });
+  on('#custSearch', 'input', e => { ui.custSearch = e.target.value; refreshCustResults(); });
   on('#sortAlpha', 'click', () => { ui.custSort = 'alpha'; renderApp(); });
   on('#sortDebt', 'click', () => { ui.custSort = 'debt'; renderApp(); });
   on('#addCustBtn', 'click', () => customerFormDlg(null));
-  $$('[data-cust]').forEach(b => b.onclick = () => { ui.custDetail = b.dataset.cust; renderApp(); });
+  bindCustResults();
   on('#backCust', 'click', () => { ui.custDetail = null; renderApp(); });
   on('#payDebtBtn', 'click', () => payDebtDlg(ui.custDetail));
   on('#editCustBtn', 'click', () => customerFormDlg(DB.customers.find(x => x.id === ui.custDetail)));
