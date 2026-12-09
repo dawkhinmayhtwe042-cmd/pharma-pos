@@ -628,7 +628,10 @@ async function syncEnable() {
     const cred = await fb.auth().signInAnonymously();
     Sync.uid = cred.user.uid;
     const db = fb.firestore();
-    try { await db.enablePersistence({ synchronizeTabs: true }); } catch (e) { /* offline persistence unavailable — continue with memory cache */ }
+    // v1.8: NO IndexedDB persistence — Firestore 10.12.2's persistence layer
+    // throws "internal assertion failed: Unexpected state" on Android WebView
+    // after process restarts / app delete+re-init. All local records live in
+    // localStorage; Firestore is only the sync transport, so memory cache is enough.
     Sync.db = db;
     let code = codeInput;
     const settingsRef = () => db.collection('shops').doc(code).collection('meta').doc('settings');
@@ -684,7 +687,7 @@ async function syncConnect() {
     const cred = await fb.auth().signInAnonymously();
     Sync.uid = cred.user.uid;
     const db = fb.firestore();
-    try { await db.enablePersistence({ synchronizeTabs: true }); } catch (e) {}
+    // v1.8: no IndexedDB persistence — see syncEnable (memory cache only).
     Sync.db = db;
     Sync.lastPushed = null; Sync._firstPush = !Sync._everPushed; // reconnect: diff-push only (stock via queue ops)
     syncStartTimers();
@@ -786,6 +789,7 @@ async function syncTestConnection() {
       if (cred && cred.user && cred.user.uid) signedInByTest = true;
       set(3, 'ok', '');
       db = fb.firestore();
+      Sync.db = db; // v1.8: fresh instance after a possible app0.delete()+re-init — never let step (e) or later code use a stale one
     } catch (e) {
       set(3, 'fail', errInfo(e)); skipRest(4); done(); return;
     }
@@ -1713,7 +1717,7 @@ function settingsHTML() {
   </div>` : ''}
 
   <div class="card glass">
-    <div class="kv"><span>${t('version')}</span><b>PharmaPOS 1.7</b></div>
+    <div class="kv"><span>${t('version')}</span><b>PharmaPOS 1.8</b></div>
     <p class="small" style="margin-top:8px">${t('about')}</p>
   </div>`;
 }
